@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Sign Up – FocusSync</title>
+  <link rel="stylesheet" href="/css/style.css"/>
+</head>
+<body>
+
+  <!-- Navbar -->
+  <nav class="navbar">
+    <a href="/" class="navbar-brand">Focus<span>Sync</span></a>
+    <ul class="nav-links">
+      <li><a href="/">Home</a></li>
+      <li><a href="/login" class="btn btn-secondary" style="padding:0.4rem 1rem;">Login</a></li>
+    </ul>
+  </nav>
+
+  <div class="auth-wrapper">
+    <div class="auth-card">
+      <h2>Create Account</h2>
+      <p class="subtitle">Join FocusSync and start studying smarter</p>
+
+      <div id="alert-box" class="alert hidden"></div>
+
+      <form id="signup-form" novalidate>
+
+        <div class="form-group">
+          <label for="name">Full Name</label>
+          <input type="text" id="name" class="form-control" placeholder="John Doe" required/>
+          <small id="name-error" class="text-danger hidden"></small>
+        </div>
+
+        <div class="form-group">
+          <label for="email">Email Address</label>
+          <input type="email" id="email" class="form-control" placeholder="you@example.com" required/>
+          <small id="email-error" class="text-danger hidden"></small>
+        </div>
+
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input type="password" id="password" class="form-control" placeholder="Min. 6 characters" required/>
+          <small id="password-error" class="text-danger hidden"></small>
+        </div>
+
+        <div class="form-group">
+          <label for="confirm-password">Confirm Password</label>
+          <input type="password" id="confirm-password" class="form-control" placeholder="Repeat your password" required/>
+          <small id="confirm-error" class="text-danger hidden"></small>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="signup-btn">Create Account</button>
+      </form>
+
+      <p class="text-center mt-2">
+        Already have an account? <a href="/login">Log in</a>
+      </p>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+  <script src="/js/app.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+
+      // Redirect if already logged in
+      checkAuth(function (loggedIn) {
+        if (loggedIn) window.location.href = '/dashboard';
+      });
+
+      var form     = document.getElementById('signup-form');
+      var alertBox = document.getElementById('alert-box');
+
+      function showAlert(msg, type) {
+        alertBox.className = 'alert alert-' + type;
+        alertBox.textContent = msg;
+        alertBox.classList.remove('hidden');
+      }
+
+      function showFieldError(id, msg) {
+        var el = document.getElementById(id);
+        el.textContent = msg;
+        el.classList.remove('hidden');
+      }
+
+      function hideFieldError(id) {
+        document.getElementById(id).classList.add('hidden');
+      }
+
+      function validateForm(name, email, password, confirm) {
+        var valid = true;
+
+        // Name
+        if (!name || name.trim().length < 2) {
+          showFieldError('name-error', 'Name must be at least 2 characters.');
+          valid = false;
+        } else { hideFieldError('name-error'); }
+
+        // Email
+        if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
+          showFieldError('email-error', 'Please enter a valid email address.');
+          valid = false;
+        } else { hideFieldError('email-error'); }
+
+        // Password
+        if (!password || password.length < 6) {
+          showFieldError('password-error', 'Password must be at least 6 characters.');
+          valid = false;
+        } else { hideFieldError('password-error'); }
+
+        // Confirm
+        if (password !== confirm) {
+          showFieldError('confirm-error', 'Passwords do not match.');
+          valid = false;
+        } else { hideFieldError('confirm-error'); }
+
+        return valid;
+      }
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        alertBox.classList.add('hidden');
+
+        var name    = document.getElementById('name').value.trim();
+        var email   = document.getElementById('email').value.trim();
+        var password = document.getElementById('password').value;
+        var confirm  = document.getElementById('confirm-password').value;
+
+        if (!validateForm(name, email, password, confirm)) return;
+
+        var btn = document.getElementById('signup-btn');
+        btn.disabled = true;
+        btn.textContent = 'Creating account...';
+
+        ajaxRequest('POST', '/api/auth/signup', { name: name, email: email, password: password }, function (status, data) {
+          btn.disabled = false;
+          btn.textContent = 'Create Account';
+
+          if (status === 201) {
+            showToast('Account created! Redirecting...', 'success');
+            setTimeout(function () {
+              window.location.href = '/dashboard';
+            }, 1200);
+          } else {
+            showAlert(data.message || 'Signup failed. Try again.', 'error');
+          }
+        });
+      });
+    });
+  </script>
+</body>
+</html>

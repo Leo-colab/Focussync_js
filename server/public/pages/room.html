@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Room – FocusSync</title>
+  <meta name="description" content="FocusSync study room — real-time focus timer with distraction detection."/>
+  <link rel="stylesheet" href="/css/style.css"/>
+  <style>
+    /* ── Distraction detection badge (flashes on tab-switch) ── */
+    #distraction-flash {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(248,113,113,0.18);
+      z-index: 500;
+      pointer-events: none;
+      animation: flashPulse 0.6s ease;
+    }
+    @keyframes flashPulse {
+      0%   { opacity: 0; }
+      40%  { opacity: 1; }
+      100% { opacity: 0; }
+    }
+
+    /* ── Keyboard shortcut hints bar ─────────────────────────── */
+    .shortcuts-bar {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      margin-top: 1rem;
+      letter-spacing: 0.04em;
+    }
+    .shortcut-key {
+      display: inline-block;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0 5px;
+      font-family: monospace;
+      font-size: 0.8rem;
+      color: var(--primary);
+    }
+
+    /* ── Export button in result card ────────────────────────── */
+    #export-session-btn {
+      font-size: 0.9rem;
+      padding: 0.4rem 1.1rem;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Red flash overlay (triggered on distraction detect) -->
+  <div id="distraction-flash"></div>
+
+  <!-- ── Navbar ──────────────────────────────────────────── -->
+  <nav class="navbar">
+    <a href="/" class="navbar-brand">Focus<span>Sync</span></a>
+    <ul class="nav-links">
+      <li><a href="/dashboard">← Dashboard</a></li>
+      <li><span style="color:var(--text-muted)">Room: <strong id="nav-room-id" style="color:var(--primary)"></strong></span></li>
+      <!-- P3-9: Focus Streak badge (CO2: gamification via DOM) -->
+      <li><span class="streak-badge hidden" id="streak-badge">🔥 <span id="streak-count">0</span> day streak</span></li>
+      <li><a href="/leaderboard" class="btn btn-secondary" style="padding:0.4rem 1rem;">🏆 Leaderboard</a></li>
+      <li><a href="#" id="logout-btn" class="btn btn-secondary" style="padding:0.4rem 1rem;">Logout</a></li>
+    </ul>
+  </nav>
+
+  <div class="room-wrapper">
+
+    <!-- ── Room Header ─────────────────────────────────────── -->
+    <div class="room-header">
+      <div>
+        <h2 id="room-title">Study Room</h2>
+        <p id="room-subtitle">Waiting for session to start...</p>
+      </div>
+      <div class="room-meta">
+        <div class="room-meta-item">👥 <span id="user-count">1</span> online</div>
+        <div class="room-meta-item">🔴 <span id="distraction-live">0</span> distractions</div>
+      </div>
+    </div>
+
+    <!-- ── Timer Card ─────────────────────────────────────── -->
+    <div class="card timer-card">
+      <div class="timer-status" id="timer-status">SELECT DURATION &amp; START</div>
+      <div class="timer-display" id="timer-display">00:00</div>
+
+      <!-- Setup controls (shown before session) -->
+      <div id="setup-controls">
+        <div class="form-group duration-select" style="margin:0 auto 1rem;">
+          <label for="duration-select">Session Duration</label>
+          <select id="duration-select" class="form-control">
+            <option value="5">5 minutes</option>
+            <option value="10">10 minutes</option>
+            <option value="15">15 minutes</option>
+            <option value="25" selected>25 minutes (Pomodoro)</option>
+            <option value="45">45 minutes</option>
+            <option value="60">1 hour</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" id="start-btn">▶ Start Focus Session</button>
+        <!-- Keyboard shortcut hint -->
+        <div class="shortcuts-bar" style="margin-top:0.75rem;">
+          <span class="shortcut-key">Space</span> Start &nbsp;|&nbsp;
+          <span class="shortcut-key">E</span> End &nbsp;|&nbsp;
+          <span class="shortcut-key">D</span> Report Distraction
+        </div>
+      </div>
+
+      <!-- Controls during active session -->
+      <div id="session-controls" class="timer-controls hidden">
+        <button class="btn btn-danger" id="end-btn">⏹ End Session</button>
+        <button class="btn btn-secondary" id="self-distract-btn">⚡ Report Distraction</button>
+        <div class="shortcuts-bar" style="margin-top:0.75rem;">
+          <span class="shortcut-key">E</span> End &nbsp;|&nbsp;
+          <span class="shortcut-key">D</span> Report Distraction
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Distraction &amp; Score Card ───────────────────────── -->
+    <div class="card distraction-card">
+      <div class="distraction-info">
+        <div>
+          <div style="color:var(--text-muted); font-size:0.85rem; text-transform:uppercase; letter-spacing:0.05em;">Distractions</div>
+          <div class="distraction-count-display" id="distraction-count">0</div>
+          <div style="color:var(--text-muted); font-size:0.8rem;">tab switches detected</div>
+        </div>
+      </div>
+      <div class="focus-score-display">
+        <div style="color:var(--text-muted); font-size:0.85rem; text-transform:uppercase; letter-spacing:0.05em;">Focus Score</div>
+        <div class="score-value" id="focus-score">100%</div>
+        <div style="color:var(--text-muted); font-size:0.8rem;">estimated</div>
+      </div>
+    </div>
+
+    <!-- ── Tips Card ─────────────────────────────────────── -->
+    <div class="card" id="tips-card">
+      <h3 class="mb-2">💡 Focus Tips</h3>
+      <ul style="padding-left:1.25rem; color:var(--text-muted); line-height:2;">
+        <li>Put your phone in another room or on silent.</li>
+        <li>Close all unrelated browser tabs before starting.</li>
+        <li>Have a glass of water nearby.</li>
+        <li>Take a short break after each session.</li>
+        <li>Tell others you're in a focus session.</li>
+        <li>Use <kbd>Space</kbd> to start, <kbd>E</kbd> to end, <kbd>D</kbd> to self-report a distraction.</li>
+      </ul>
+    </div>
+
+    <!-- ── Session Result Card (shown after session ends) ─── -->
+    <div class="card text-center hidden" id="session-result-card">
+      <div style="font-size:3rem;">🎉</div>
+      <h2 class="mt-2">Session Complete!</h2>
+      <p class="mt-1">Great work! Here's how you did:</p>
+      <div style="display:flex; justify-content:center; gap:3rem; margin:2rem 0; flex-wrap:wrap;">
+        <div>
+          <div style="font-size:2.5rem; font-weight:800; color:var(--success);" id="result-score">–</div>
+          <div style="color:var(--text-muted);">Focus Score</div>
+        </div>
+        <div>
+          <div style="font-size:2.5rem; font-weight:800; color:var(--danger);" id="result-distractions">–</div>
+          <div style="color:var(--text-muted);">Distractions</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:1rem; justify-content:center; flex-wrap:wrap;">
+        <button class="btn btn-primary"    id="new-session-btn">▶ New Session</button>
+        <a href="/dashboard"               class="btn btn-secondary">View Dashboard</a>
+        <!-- CO5: Export button uses Blob API (defined in app.js) -->
+        <button class="btn btn-secondary" id="export-session-btn">📄 Export Report</button>
+      </div>
+    </div>
+
+  </div><!-- /room-wrapper -->
+
+  <div id="toast-container"></div>
+
+  <!-- Socket.io client (CO4: real-time events) -->
+  <script src="/socket.io/socket.io.js"></script>
+  <!-- Shared utilities: XHR, Page Visibility, Keyboard, Blob API -->
+  <script src="/js/app.js"></script>
+
+  <script>
+    /* ============================================================
+       Room Page Script
+       Syllabus Topics:
+       ─ CO4: Socket.io events (join_room, start_session, distraction,
+              end_session, session_sync, distraction_detected)
+       ─ CO5: Page Visibility API – hooks into window.onFocusDistraction
+       ─ CO5: Keyboard shortcuts – hooks into window.focusSyncShortcuts
+       ─ CO5: Blob API – hooks into exportSessionReport() from app.js
+       ─ CO2: XMLHttpRequest via ajaxRequest() from app.js
+       ─ CO2: URL query string parsing (URLSearchParams)
+    ============================================================ */
+    document.addEventListener('DOMContentLoaded', function () {
+
+      // ── State ──────────────────────────────────────────────
+      var roomId           = null;
+      var currentUser      = null;
+      var socket           = null;
+      var timerInterval    = null;
+      var remainingSeconds = 0;
+      var sessionActive    = false;
+      var distractionCount = 0;
+      var sessionMeta      = {};    // for Blob export
+
+      // ── Parse Room ID from URL (CO2: URL query string) ─────
+      var urlParams = new URLSearchParams(window.location.search);
+      roomId        = urlParams.get('id');
+
+      if (!roomId) {
+        window.location.href = '/dashboard';
+        return;
+      }
+
+      document.getElementById('nav-room-id').textContent = roomId;
+      document.getElementById('room-title').textContent  = '# ' + roomId;
+
+      // ── Auth Check ─────────────────────────────────────────
+      checkAuth(function (loggedIn, user) {
+        if (!loggedIn) { window.location.href = '/login'; return; }
+        currentUser = user;
+        initSocket();
+        initNotifications(); // CO2: Feature 3 — request notification permission
+        // P3-9: Show streak badge if user has a streak
+        if (user.streak && user.streak > 0) {
+          updateStreakBadge(user.streak);
+        }
+      });
+
+      // ── Desktop Notification Init (CO2: Feature 3) ──────────
+      // Notification API — requests permission on first session load
+      function initNotifications() {
+        if ('Notification' in window && Notification.permission === 'default') {
+          Notification.requestPermission();
+        }
+      }
+
+      // Helper to send a desktop notification
+      function sendNotification(title, body) {
+        if ('Notification' in window && Notification.permission === 'granted') {
+          new Notification(title, {
+            body: body,
+            icon: '/favicon.ico'  // optional, won't break if missing
+          });
+        }
+      }
+
+      // ── Streak Badge Update (CO2: Feature 9) ────────────────
+      // Shows 🔥 Streak: X days badge in navbar
+      function updateStreakBadge(streak) {
+        var badge = document.getElementById('streak-badge');
+        var count = document.getElementById('streak-count');
+        if (badge && count) {
+          count.textContent = streak;
+          badge.classList.remove('hidden');
+        }
+      }
+
+      // ── Logout ─────────────────────────────────────────────
+      document.getElementById('logout-btn').addEventListener('click', function (e) {
+        e.preventDefault();
+        logout();
+      });
+
+      // ══════════════════════════════════════════════════════
+      // SOCKET.IO INITIALIZATION (CO4)
+      // ══════════════════════════════════════════════════════
+      function initSocket() {
+        socket = io();
+
+        socket.on('connect', function () {
+          console.log('Connected, socket id:', socket.id);
+          socket.emit('join_room', { roomId: roomId, userName: currentUser.name });
+        });
+
+        socket.on('connect_error', function (err) {
+          showToast('Connection error: ' + err.message, 'error');
+        });
+
+        // ── Inbound Socket Events ─────────────────────────
+
+        // CO4: user_count event — update online count display
+        socket.on('user_count', function (count) {
+          document.getElementById('user-count').textContent = count;
+        });
+
+        // CO4: distraction_count — plain counter update
+        socket.on('distraction_count', function (count) {
+          distractionCount = count;
+          updateDistractionUI(count);
+        });
+
+        // CO4: distraction_detected — server-side enriched event
+        // Fires from index.js with source ('visibility' | 'manual') & timestamp
+        socket.on('distraction_detected', function (data) {
+          flashDistractionOverlay();           // visual red flash
+          playBeepDistraction();               // CO2: Web Audio API warning buzz
+          // CO2: Feature 3 — Desktop Notification for distraction
+          sendNotification(
+            '⚡ Distraction Detected!',
+            'Stay focused! Distraction #' + data.count + ' logged.'
+          );
+          showToast(
+            '⚡ Distraction #' + data.count +
+            (data.source === 'visibility' ? ' (tab switch)' : ' (self-report)'),
+            'error', 2500
+          );
+        });
+
+        // CO4: session_started — a user in the room started a session
+        socket.on('session_started', function (data) {
+          var remaining = Math.max(0, Math.floor((data.endTime - Date.now()) / 1000));
+          sessionMeta.duration  = data.duration;
+          sessionMeta.startTime = data.startTime;
+          playBeepStart();                     // CO2: Web Audio API start chime
+          startTimer(remaining, data.duration);
+          showToast('Focus session started! Stay on this tab.', 'success');
+        });
+
+        // CO4: session_sync — late joiner gets current state
+        socket.on('session_sync', function (data) {
+          sessionActive    = true;
+          distractionCount = data.distractionCount || 0;
+          updateDistractionUI(distractionCount);
+          startTimer(data.remaining, null);
+          showToast('Synced to ongoing session!', 'info');
+        });
+
+        // CO4: session_ended — session is over
+        socket.on('session_ended', function (data) {
+          endTimer();
+          playBeepEnd();                       // CO2: Web Audio API end chime
+          showResultCard(data.focusScore, data.distractions !== undefined ? data.distractions : distractionCount);
+          // CO2: Feature 3 — Desktop Notification for session end
+          sendNotification(
+            '🎉 Session Complete!',
+            'Focus Score: ' + (data.focusScore || 0) + '%. Great job!'
+          );
+          // P3-9: Update streak when session ends
+          ajaxRequest('POST', '/api/auth/update-streak', {}, function (status, data) {
+            if (status === 200 && data.streak) {
+              updateStreakBadge(data.streak);
+            }
+          });
+          showToast('Session ended!', 'info');
+        });
+
+        socket.on('error_msg', function (msg) {
+          showToast(msg, 'error');
+        });
+      }
+
+      // ══════════════════════════════════════════════════════
+      // DISTRACTION REPORTER
+      // Used by: Page Visibility API hook, D key, manual button
+      // ══════════════════════════════════════════════════════
+      function reportDistraction(source) {
+        if (socket && socket.connected && sessionActive) {
+          socket.emit('distraction', { roomId: roomId, source: source || 'manual' });
+        }
+      }
+
+      // ── Wire Page Visibility API hook (CO5) ────────────────
+      // app.js already added the 'visibilitychange' listener.
+      // We assign the callback here so app.js can call it.
+      window.focusSyncSessionActive  = false;    // updated when session starts
+      window.onFocusDistraction = function (src) {
+        reportDistraction(src);
+      };
+
+      // ── Wire Keyboard Shortcuts (CO5) ──────────────────────
+      // app.js already added the 'keydown' listener.
+      // We populate the hooks object here.
+      window.focusSyncShortcuts.onSpace = function () {
+        if (!sessionActive) {
+          document.getElementById('start-btn').click();
+        }
+      };
+
+      window.focusSyncShortcuts.onEnd = function () {
+        if (sessionActive) {
+          document.getElementById('end-btn').click();
+        }
+      };
+
+      window.focusSyncShortcuts.onDistract = function () {
+        reportDistraction('keyboard');
+      };
+
+      // ── Start Session Button ────────────────────────────────
+      document.getElementById('start-btn').addEventListener('click', function () {
+        if (!socket || !socket.connected) {
+          showToast('Not connected to server. Reload the page.', 'error');
+          return;
+        }
+        var duration = parseInt(document.getElementById('duration-select').value);
+        socket.emit('start_session', {
+          roomId:   roomId,
+          duration: duration,
+          userId:   currentUser.id,
+          userName: currentUser.name
+        });
+      });
+
+      // ── End Session Button ──────────────────────────────────
+      document.getElementById('end-btn').addEventListener('click', function () {
+        if (confirm('Are you sure you want to end the session for everyone?')) {
+          socket.emit('end_session', { roomId: roomId });
+        }
+      });
+
+      // ── Self-report Distraction Button ─────────────────────
+      document.getElementById('self-distract-btn').addEventListener('click', function () {
+        reportDistraction('manual');
+      });
+
+      // ── New Session Button ──────────────────────────────────
+      document.getElementById('new-session-btn').addEventListener('click', function () {
+        document.getElementById('session-result-card').classList.add('hidden');
+        document.getElementById('tips-card').classList.remove('hidden');
+        document.getElementById('setup-controls').classList.remove('hidden');
+        document.getElementById('session-controls').classList.add('hidden');
+        document.getElementById('timer-display').textContent  = '00:00';
+        document.getElementById('timer-status').textContent   = 'SELECT DURATION & START';
+        document.getElementById('timer-display').className    = 'timer-display';
+        document.getElementById('room-subtitle').textContent  = 'Waiting for session to start...';
+        distractionCount = 0;
+        updateDistractionUI(0);
+      });
+
+      // ── Export Session Report Button (CO5: Blob API) ────────
+      document.getElementById('export-session-btn').addEventListener('click', function () {
+        exportSessionReport({
+          roomId:       roomId,
+          duration:     sessionMeta.duration  || 0,
+          focusScore:   Math.max(0, 100 - distractionCount * 10),
+          distractions: distractionCount,
+          date:         new Date().toLocaleString('en-IN')
+        });
+      });
+
+      // ══════════════════════════════════════════════════════
+      // TIMER LOGIC
+      // ══════════════════════════════════════════════════════
+      function startTimer(totalSeconds, durationMinutes) {
+        sessionActive    = true;
+        remainingSeconds = totalSeconds;
+
+        // CO5: Update Page Visibility flag so app.js fires the hook
+        window.focusSyncSessionActive = true;
+
+        document.getElementById('setup-controls').classList.add('hidden');
+        document.getElementById('session-controls').classList.remove('hidden');
+        document.getElementById('tips-card').classList.remove('hidden');
+        document.getElementById('session-result-card').classList.add('hidden');
+
+        if (durationMinutes) {
+          document.getElementById('room-subtitle').textContent =
+            currentUser.name + ' started a ' + durationMinutes + '-minute session';
+        } else {
+          document.getElementById('room-subtitle').textContent = 'Session in progress — stay focused!';
+        }
+
+        if (timerInterval) clearInterval(timerInterval);
+        updateTimerDisplay(remainingSeconds);
+
+        timerInterval = setInterval(function () {
+          remainingSeconds--;
+          updateTimerDisplay(remainingSeconds);
+          if (remainingSeconds <= 0) {
+            clearInterval(timerInterval);
+            socket.emit('end_session', { roomId: roomId });
+          }
+        }, 1000);
+      }
+
+      function endTimer() {
+        sessionActive = false;
+        window.focusSyncSessionActive = false;   // disable Page Visibility hook
+        if (timerInterval) clearInterval(timerInterval);
+        document.getElementById('session-controls').classList.add('hidden');
+        document.getElementById('setup-controls').classList.remove('hidden');
+        document.getElementById('timer-display').textContent = '00:00';
+        document.getElementById('timer-status').textContent  = 'SESSION ENDED';
+        document.getElementById('timer-display').className   = 'timer-display';
+        document.getElementById('room-subtitle').textContent = 'Session complete!';
+      }
+
+      function updateTimerDisplay(seconds) {
+        var mins    = Math.floor(seconds / 60);
+        var secs    = seconds % 60;
+        var display = (mins < 10 ? '0' : '') + mins + ':' + (secs < 10 ? '0' : '') + secs;
+        var el      = document.getElementById('timer-display');
+        el.textContent = display;
+
+        if (seconds <= 60) {
+          el.className = 'timer-display danger';
+          document.getElementById('timer-status').textContent = '⚠️ LESS THAN 1 MINUTE!';
+        } else if (seconds <= 300) {
+          el.className = 'timer-display warning';
+          document.getElementById('timer-status').textContent = '🔥 ALMOST THERE!';
+        } else {
+          el.className = 'timer-display';
+          document.getElementById('timer-status').textContent = '⏱ FOCUS SESSION RUNNING';
+        }
+      }
+
+      // ══════════════════════════════════════════════════════
+      // UI HELPERS
+      // ══════════════════════════════════════════════════════
+      function updateDistractionUI(count) {
+        document.getElementById('distraction-count').textContent = count;
+        document.getElementById('distraction-live').textContent  = count;
+        var score = Math.max(0, 100 - count * 10);
+        var el    = document.getElementById('focus-score');
+        el.textContent  = score + '%';
+        el.style.color  = score >= 80 ? 'var(--success)' : score >= 50 ? 'var(--warning)' : 'var(--danger)';
+      }
+
+      function showResultCard(score, distractions) {
+        document.getElementById('tips-card').classList.add('hidden');
+        document.getElementById('session-result-card').classList.remove('hidden');
+        var finalScore = (score !== undefined) ? score : Math.max(0, 100 - (distractions || 0) * 10);
+        document.getElementById('result-score').textContent        = finalScore + '%';
+        document.getElementById('result-distractions').textContent = distractions || 0;
+      }
+
+      // CO5: Page Visibility API — red flash overlay on distraction
+      function flashDistractionOverlay() {
+        var el = document.getElementById('distraction-flash');
+        el.style.display = 'block';
+        el.style.animation = 'none';
+        // Force reflow to restart animation
+        void el.offsetWidth;
+        el.style.animation = 'flashPulse 0.6s ease';
+        setTimeout(function () { el.style.display = 'none'; }, 650);
+      }
+
+    });
+  </script>
+</body>
+</html>

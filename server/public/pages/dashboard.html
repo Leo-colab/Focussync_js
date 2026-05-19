@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Dashboard – FocusSync</title>
+  <meta name="description" content="FocusSync Dashboard: View your focus session history, analytics, and join study rooms."/>
+  <!-- Bootstrap 5 CDN (CO2: Bootstrap grid & utilities) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"/>
+  <link rel="stylesheet" href="/css/style.css"/>
+  <style>
+    /* ── Analytics section extras ──────────────────────────── */
+    #analytics-section { display: none; margin-top: 2rem; }
+
+    .chart-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1.5rem;
+      margin-top: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .chart-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+    }
+
+    .chart-card h4 {
+      font-size: 0.95rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 1rem;
+    }
+
+    /* Heatmap grid */
+    .heatmap-wrapper { margin-top: 1.5rem; }
+    #heatmap-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 4px;
+    }
+
+    .heatmap-cell {
+      aspect-ratio: 1;
+      border-radius: 3px;
+      cursor: default;
+      transition: transform 0.15s ease;
+    }
+    .heatmap-cell:hover { transform: scale(1.3); }
+
+    .heatmap-label {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 0.5rem;
+      text-align: center;
+    }
+
+    /* Export button */
+    .analytics-actions {
+      display: flex;
+      gap: 1rem;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 1rem;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ── Navbar ──────────────────────────────────────────── -->
+  <nav class="navbar">
+    <a href="/" class="navbar-brand">Focus<span>Sync</span></a>
+    <ul class="nav-links">
+      <li><a href="/dashboard" class="active">Dashboard</a></li>
+      <li><a href="/leaderboard">🏆 Leaderboard</a></li>
+      <!-- P3-9: Streak badge -->
+      <li><span class="streak-badge hidden" id="streak-badge">🔥 <span id="streak-count">0</span> day streak</span></li>
+      <li><span style="color:var(--text-muted)">Hi, <strong id="nav-username" style="color:var(--primary)"></strong></span></li>
+      <li><a href="#" id="logout-btn" class="btn btn-secondary" style="padding:0.4rem 1rem;">Logout</a></li>
+    </ul>
+  </nav>
+
+  <!-- ── Main dashboard container ────────────────────────── -->
+  <div class="dashboard" id="dashboard-content">
+
+    <!-- Welcome -->
+    <div class="mb-3">
+      <h2>Dashboard</h2>
+      <p>Create or join a study room, then track your focus sessions below.</p>
+    </div>
+
+    <!-- ── Stats Row (CO2: DOM, XHR data displayed here) ── -->
+    <div class="dashboard-grid" id="stats-row">
+      <div class="stat-card">
+        <div class="stat-value" id="stat-sessions">–</div>
+        <div class="stat-label">Total Sessions</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="stat-avg-score">–</div>
+        <div class="stat-label">Avg Focus Score</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="stat-total-mins">–</div>
+        <div class="stat-label">Minutes Focused</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="stat-distractions">–</div>
+        <div class="stat-label">Total Distractions</div>
+      </div>
+    </div>
+
+    <!-- ── Join / Create Room ─────────────────────────────── -->
+    <div class="card mb-3">
+      <h3 class="mb-2">🚀 Enter a Study Room</h3>
+      <p class="mb-2">Type any Room ID to create or join that room. Share the ID with friends!</p>
+      <div class="room-input-section">
+        <div class="form-group" style="flex:1; min-width:200px; margin-bottom:0;">
+          <label for="room-id-input">Room ID</label>
+          <input type="text" id="room-id-input" class="form-control" placeholder="e.g. math-study-101"/>
+        </div>
+        <button class="btn btn-primary" id="join-room-btn" style="align-self:flex-end;">Join Room →</button>
+        <button class="btn btn-secondary" id="random-room-btn" style="align-self:flex-end;">Random Room</button>
+      </div>
+      <small id="room-error" class="text-danger hidden mt-1">Please enter a Room ID.</small>
+    </div>
+
+    <!-- ── Previous Rooms ─────────────────────────────────── -->
+    <div class="card mb-3" id="prev-rooms-card" style="display:none;">
+      <h3 class="mb-2">🕘 Your Previous Rooms</h3>
+      <div id="prev-rooms-list" style="display:flex; gap:0.75rem; flex-wrap:wrap;"></div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════
+         ANALYTICS SECTION
+         CO4: Chart.js charts rendered by analytics.js
+         CO2: XMLHttpRequest data feeds the charts
+    ═══════════════════════════════════════════════════════ -->
+    <div id="analytics-section">
+      <div class="card">
+        <div class="section-title">
+          <h3>📊 Session Analytics</h3>
+          <p>Visual breakdown of your focus performance</p>
+        </div>
+
+        <!-- Analytics actions row -->
+        <div class="analytics-actions">
+          <button class="btn btn-secondary" id="export-report-btn" style="font-size:0.9rem; padding:0.4rem 1rem;">
+            📄 Export Report
+          </button>
+          <small style="color:var(--text-muted);">Downloads a .txt summary of your last session (Blob API)</small>
+        </div>
+
+        <!-- Charts grid (CO4: Bootstrap grid + Chart.js) -->
+        <div class="chart-grid">
+          <!-- Bar chart: focus score per session -->
+          <div class="chart-card">
+            <h4>Focus Score Per Session</h4>
+            <canvas id="chart-focus-score" height="200"></canvas>
+          </div>
+
+          <!-- Line chart: distraction trend -->
+          <div class="chart-card">
+            <h4>Distraction Trend</h4>
+            <canvas id="chart-distractions" height="200"></canvas>
+          </div>
+
+          <!-- Doughnut chart: score distribution -->
+          <div class="chart-card">
+            <h4>Score Distribution</h4>
+            <canvas id="chart-score-dist" height="200"></canvas>
+          </div>
+
+          <!-- Activity heatmap (CSS grid, CO2 DOM) -->
+          <div class="chart-card">
+            <h4>Session Activity (Last 5 Weeks)</h4>
+            <div id="heatmap-grid"></div>
+            <p class="heatmap-label">Darker = more sessions that day</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Session History Table ──────────────────────────── -->
+    <div class="card">
+      <div class="section-title">
+        <h3>📋 Session History</h3>
+        <p>Your last 20 completed focus sessions</p>
+      </div>
+
+      <div id="sessions-loading" class="text-center mt-2" style="color:var(--text-muted);">
+        Loading sessions...
+      </div>
+
+      <div class="table-wrapper mt-2" id="sessions-table-wrap" style="display:none;">
+        <table>
+          <thead>
+            <tr>
+              <th>Room</th>
+              <th>Date</th>
+              <th>Duration</th>
+              <th>Distractions</th>
+              <th>Focus Score</th>
+            </tr>
+          </thead>
+          <tbody id="sessions-tbody"></tbody>
+        </table>
+      </div>
+
+      <p id="no-sessions-msg" class="text-center mt-2 hidden" style="color:var(--text-muted);">
+        No sessions yet. Join a room and start focusing! 🎯
+      </p>
+    </div>
+
+  </div><!-- /dashboard -->
+
+  <!-- ── Auth Guard Overlay ──────────────────────────────── -->
+  <div id="auth-guard" class="hidden"
+       style="position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:999;">
+    <div class="text-center">
+      <h2 style="color:var(--primary)">Please log in</h2>
+      <p class="mt-1">You need an account to access the dashboard.</p>
+      <div style="display:flex;gap:1rem;justify-content:center;margin-top:1.5rem;">
+        <a href="/login"  class="btn btn-primary">Log In</a>
+        <a href="/signup" class="btn btn-secondary">Sign Up</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <!-- Chart.js CDN (CO4: External library via CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <!-- Socket.io client (CO4: real-time auto-update for dashboard P2-8) -->
+  <script src="/socket.io/socket.io.js"></script>
+  <!-- Shared utilities -->
+  <script src="/js/app.js"></script>
+  <!-- Analytics charts -->
+  <script src="/js/analytics.js"></script>
+
+  <script>
+    /* ============================================================
+       Dashboard Page Script
+       CO2: XMLHttpRequest, DOM manipulation
+       CO4: Calls analytics.js chart functions after AJAX loads data
+    ============================================================ */
+    document.addEventListener('DOMContentLoaded', function () {
+
+      var currentUser     = null;
+      var lastSessionData = null;  // stored for Blob API export
+
+      // ── Auth Check (CO2: session-based auth) ───────────────
+      checkAuth(function (loggedIn, user) {
+        if (!loggedIn) {
+          var guard = document.getElementById('auth-guard');
+          guard.classList.remove('hidden');
+          guard.style.display = 'flex';
+          return;
+        }
+        currentUser = user;
+        document.getElementById('nav-username').textContent = user.name;
+        // P3-9: Show streak badge in dashboard navbar
+        if (user.streak && user.streak > 0) {
+          var badge = document.getElementById('streak-badge');
+          var cnt   = document.getElementById('streak-count');
+          if (badge && cnt) { cnt.textContent = user.streak; badge.classList.remove('hidden'); }
+        }
+        loadSessions();
+        loadRooms();
+        initDashboardSocket();  // P2-8: Connect socket for real-time dashboard
+      });
+
+      // ── Real-time Dashboard Update (P2-8 / CO4) ────────────
+      function initDashboardSocket() {
+        var socket = io();
+        socket.on('session_complete', function (data) {
+          // Whenever ANY session completes globally, refresh the dashboard
+          // It's a simple polling trigger via web sockets
+          loadSessions();
+          loadRooms();
+          // Flash a brief toast if it wasn't the user's own room we just left
+          showToast('Dashboard updated with new data.', 'info', 2000);
+        });
+      }
+
+      // ── Logout ─────────────────────────────────────────────
+      document.getElementById('logout-btn').addEventListener('click', function (e) {
+        e.preventDefault();
+        logout();
+      });
+
+      // ── Join Room ──────────────────────────────────────────
+      document.getElementById('join-room-btn').addEventListener('click', function () {
+        var roomId = document.getElementById('room-id-input').value.trim();
+        var errEl  = document.getElementById('room-error');
+        if (!roomId) { errEl.classList.remove('hidden'); return; }
+        errEl.classList.add('hidden');
+        window.location.href = '/room?id=' + encodeURIComponent(roomId);
+      });
+
+      // Allow Enter key in room input
+      document.getElementById('room-id-input').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') document.getElementById('join-room-btn').click();
+      });
+
+      // ── Random Room ────────────────────────────────────────
+      document.getElementById('random-room-btn').addEventListener('click', function () {
+        var adj  = ['swift','quiet','bright','calm','sharp','deep','bold'];
+        var noun = ['focus','study','grind','zone','flow','session','hub'];
+        var a    = adj[Math.floor(Math.random()  * adj.length)];
+        var n    = noun[Math.floor(Math.random() * noun.length)];
+        var num  = Math.floor(Math.random() * 900) + 100;
+        document.getElementById('room-id-input').value = a + '-' + n + '-' + num;
+      });
+
+      // ── Export Report (Blob API) ────────────────────────────
+      // CO5: Blob API — exportSessionReport is defined in app.js
+      document.getElementById('export-report-btn').addEventListener('click', function () {
+        if (!lastSessionData) {
+          showToast('No session data available to export yet.', 'info');
+          return;
+        }
+        exportSessionReport(lastSessionData);
+      });
+
+      // ── Load Sessions via XHR (CO2: XMLHttpRequest) ────────
+      function loadSessions() {
+        // ajaxRequest is defined in app.js (XHR-based, NOT fetch)
+        ajaxRequest('GET', '/api/sessions', null, function (status, data) {
+          document.getElementById('sessions-loading').style.display = 'none';
+
+          if (status !== 200 || !data.sessions || data.sessions.length === 0) {
+            document.getElementById('no-sessions-msg').classList.remove('hidden');
+            computeStats([]);
+            return;
+          }
+
+          document.getElementById('sessions-table-wrap').style.display = 'block';
+          renderSessions(data.sessions);
+          computeStats(data.sessions);
+
+          // Wire export data from most recent session
+          var latest = data.sessions[0];
+          lastSessionData = {
+            roomId:       latest.roomId,
+            duration:     latest.duration,
+            focusScore:   latest.focusScore,
+            distractions: latest.distractions,
+            date: new Date(latest.startTime).toLocaleString('en-IN')
+          };
+
+          // CO4: Render Chart.js charts via analytics.js
+          initAnalytics(data.sessions);
+        });
+      }
+
+      function renderSessions(sessions) {
+        var tbody = document.getElementById('sessions-tbody');
+        tbody.innerHTML = '';
+        sessions.forEach(function (s) {
+          var date  = new Date(s.startTime).toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' });
+          var dur   = s.duration   ? s.duration   + ' min'    : '–';
+          var score = s.focusScore !== undefined ? s.focusScore : 100;
+          var badge = score >= 80 ? 'badge-green' : score >= 50 ? 'badge-yellow' : 'badge-red';
+
+          var tr = document.createElement('tr');
+          tr.innerHTML =
+            '<td><code style="color:var(--primary);">' + escapeHtml(s.roomId) + '</code></td>' +
+            '<td>' + date + '</td>' +
+            '<td>' + dur  + '</td>' +
+            '<td style="color:var(--danger);">' + (s.distractions || 0) + '</td>' +
+            '<td><span class="badge ' + badge + '">' + score + '%</span></td>';
+          tbody.appendChild(tr);
+        });
+      }
+
+      function computeStats(sessions) {
+        var total     = sessions.length;
+        var totalMins = sessions.reduce(function (a, s) { return a + (s.duration    || 0); }, 0);
+        var totalDist = sessions.reduce(function (a, s) { return a + (s.distractions || 0); }, 0);
+        var avgScore  = total > 0
+          ? Math.round(sessions.reduce(function (a, s) { return a + (s.focusScore || 100); }, 0) / total)
+          : 0;
+
+        document.getElementById('stat-sessions').textContent     = total;
+        document.getElementById('stat-avg-score').textContent    = total > 0 ? avgScore + '%' : '–';
+        document.getElementById('stat-total-mins').textContent   = totalMins || '–';
+        document.getElementById('stat-distractions').textContent = total > 0 ? totalDist : '–';
+      }
+
+      // ── Load Previous Rooms ────────────────────────────────
+      function loadRooms() {
+        ajaxRequest('GET', '/api/rooms', null, function (status, data) {
+          if (status !== 200 || !data.rooms || data.rooms.length === 0) return;
+          var card = document.getElementById('prev-rooms-card');
+          var list = document.getElementById('prev-rooms-list');
+          card.style.display = 'block';
+          data.rooms.forEach(function (roomId) {
+            var btn     = document.createElement('a');
+            btn.href    = '/room?id=' + encodeURIComponent(roomId);
+            btn.className = 'btn btn-secondary';
+            btn.style.fontSize = '0.85rem';
+            btn.style.padding  = '0.3rem 0.9rem';
+            btn.textContent    = '# ' + roomId;
+            list.appendChild(btn);
+          });
+        });
+      }
+
+      // ── XSS safety helper ─────────────────────────────────
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g,  '&amp;')
+          .replace(/</g,  '&lt;')
+          .replace(/>/g,  '&gt;')
+          .replace(/"/g,  '&quot;');
+      }
+    });
+  </script>
+</body>
+</html>

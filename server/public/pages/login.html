@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Login – FocusSync</title>
+  <link rel="stylesheet" href="/css/style.css"/>
+</head>
+<body>
+
+  <!-- Navbar -->
+  <nav class="navbar">
+    <a href="/" class="navbar-brand">Focus<span>Sync</span></a>
+    <ul class="nav-links">
+      <li><a href="/">Home</a></li>
+      <li><a href="/signup" class="btn btn-primary" style="padding:0.4rem 1rem;">Sign Up</a></li>
+    </ul>
+  </nav>
+
+  <div class="auth-wrapper">
+    <div class="auth-card">
+      <h2>Welcome Back</h2>
+      <p class="subtitle">Log in to your FocusSync account</p>
+
+      <!-- Alert box -->
+      <div id="alert-box" class="alert hidden"></div>
+
+      <!-- Login Form -->
+      <form id="login-form" novalidate>
+        <div class="form-group">
+          <label for="email">Email Address</label>
+          <input type="email" id="email" name="email" class="form-control" placeholder="you@example.com" required/>
+          <small id="email-error" class="text-danger hidden"></small>
+        </div>
+
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input type="password" id="password" name="password" class="form-control" placeholder="••••••" required/>
+          <small id="password-error" class="text-danger hidden"></small>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="login-btn">Log In</button>
+      </form>
+
+      <p class="text-center mt-2">
+        Don't have an account? <a href="/signup">Sign up free</a>
+      </p>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+  <script src="/js/app.js"></script>
+  <script>
+    // ── Form Validation & AJAX Login ─────────────────────────
+    document.addEventListener('DOMContentLoaded', function () {
+
+      // If already logged in, redirect
+      checkAuth(function (loggedIn) {
+        if (loggedIn) window.location.href = '/dashboard';
+      });
+
+      const form    = document.getElementById('login-form');
+      const alertBox = document.getElementById('alert-box');
+
+      function showAlert(msg, type) {
+        alertBox.className = 'alert alert-' + type;
+        alertBox.textContent = msg;
+        alertBox.classList.remove('hidden');
+      }
+
+      function hideAlert() {
+        alertBox.classList.add('hidden');
+      }
+
+      // ── Client-side validation ──
+      function validateForm(email, password) {
+        let valid = true;
+
+        // Email
+        const emailErr = document.getElementById('email-error');
+        if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
+          emailErr.textContent = 'Please enter a valid email address.';
+          emailErr.classList.remove('hidden');
+          valid = false;
+        } else {
+          emailErr.classList.add('hidden');
+        }
+
+        // Password
+        const passErr = document.getElementById('password-error');
+        if (!password || password.length < 6) {
+          passErr.textContent = 'Password must be at least 6 characters.';
+          passErr.classList.remove('hidden');
+          valid = false;
+        } else {
+          passErr.classList.add('hidden');
+        }
+
+        return valid;
+      }
+
+      // ── Form submit ──
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        hideAlert();
+
+        const email    = document.getElementById('email').value.trim();
+        const password = document.getElementById('password').value;
+
+        if (!validateForm(email, password)) return;
+
+        const btn = document.getElementById('login-btn');
+        btn.disabled = true;
+        btn.textContent = 'Logging in...';
+
+        // AJAX POST using XMLHttpRequest
+        ajaxRequest('POST', '/api/auth/login', { email, password }, function (status, data) {
+          btn.disabled = false;
+          btn.textContent = 'Log In';
+
+          if (status === 200) {
+            showToast('Login successful! Redirecting...', 'success');
+            setTimeout(function () {
+              window.location.href = '/dashboard';
+            }, 1000);
+          } else {
+            showAlert(data.message || 'Login failed. Please try again.', 'error');
+          }
+        });
+      });
+    });
+  </script>
+</body>
+</html>
